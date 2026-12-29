@@ -37,6 +37,18 @@ jobs:
           pip install pillow
           python3 make_icons.py
 
+      - name: Use permanent signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Permanent key installed"
+          else
+            echo "No key secret found, using a temporary key"
+          fi
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug
