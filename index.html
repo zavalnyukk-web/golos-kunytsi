@@ -107,9 +107,12 @@ h1 span { color: var(--court); }
 }
 .stopbig:active { transform: translateY(4px); box-shadow: none; }
 .stopbig:focus-visible { outline: 3px solid var(--ball); outline-offset: 2px; }
+.hit.loading { animation: pulse 1.1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .5; } }
+.loadingmsg { grid-column: 1 / -1; padding: 28px 0; text-align: center; color: var(--muted); font-weight: 600; }
 .credit { margin: 4px 0 0; text-align: center; font-size: .85rem; letter-spacing: .06em; color: var(--muted); }
 .msg { min-height: 1.3em; font-size: .9rem; color: var(--net); font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .hit { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .hit { transition: none; } .hit.loading { animation: none; } }
 </style>
 </head>
 <body>
@@ -130,6 +133,7 @@ h1 span { color: var(--court); }
       <label for="vol">Гучність</label>
       <input id="vol" type="range" min="0" max="100" value="90">
     </div>
+    <button class="btn" id="themeBtn" type="button" aria-label="Перемкнути тему">Темна</button>
     <button class="btn" id="editBtn" type="button" aria-pressed="false">Налаштувати</button>
   </div>
 
@@ -147,6 +151,26 @@ h1 span { color: var(--court); }
 
 <script>
 (function () {
+  /* ---------- тема: світла / темна ---------- */
+  var root = document.documentElement, themeBtn = document.getElementById("themeBtn");
+  function isDark() {
+    var t = root.getAttribute("data-theme");
+    if (t) return t === "dark";
+    return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+  function applyTheme(t) {
+    if (t) root.setAttribute("data-theme", t); else root.removeAttribute("data-theme");
+    themeBtn.textContent = isDark() ? "Світла" : "Темна";
+  }
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem("kunytsi-theme"); } catch (e) {}
+  applyTheme(savedTheme === "dark" || savedTheme === "light" ? savedTheme : null);
+  themeBtn.addEventListener("click", function () {
+    var t = isDark() ? "light" : "dark";
+    applyTheme(t);
+    try { localStorage.setItem("kunytsi-theme", t); } catch (e) {}
+  });
+
   var DEFAULTS = [
     { id: "p1", name: "Монстр-блок" },
     { id: "p2", name: "Ейс" },
@@ -157,6 +181,7 @@ h1 span { color: var(--court); }
   ];
   var pads = [], buffers = {}, editMode = false, targetId = null;
   var ctx = null, master = null, current = null, db = null;
+  var loading = {}, queue = [], active = 0, wantPlay = null;
   var grid = document.getElementById("grid"), msg = document.getElementById("msg");
 
   function say(t) { msg.textContent = t || ""; }
@@ -210,7 +235,7 @@ h1 span { color: var(--court); }
   function ensureCtx() {
     if (!ctx) {
       var AC = window.AudioContext || window.webkitAudioContext;
-      ctx = new AC();
+      ctx = new AC({ latencyHint: "interactive" });
       master = ctx.createGain();
       master.gain.value = document.getElementById("vol").value / 100;
       master.connect(ctx.destination);
@@ -266,13 +291,28 @@ h1 span { color: var(--court); }
   }
 
   /* ---------- render ---------- */
+  function padClass(p, i) { return buffers[p.id] ? "c" + (i % 4) : (loading[p.id] ? "empty loading" : "empty"); }
+  function padText(p) {
+    if (buffers[p.id]) return "Готово";
+    if (loading[p.id]) return "Завантаження…";
+    if (p.broken) return "Файл не читається";
+    return editMode ? "Додати мелодію" : "Немає мелодії";
+  }
+  function refreshPad(id) {
+    var b = grid.querySelector('.hit[data-id="' + id + '"]');
+    if (!b) return;
+    var i = pads.findIndex(function (x) { return x.id === id; });
+    if (i < 0) return;
+    var on = !!(current && current.id === id);
+    b.className = "hit " + padClass(pads[i], i) + (on ? " playing" : "");
+    b.querySelector(".state").textContent = on ? "Грає" : padText(pads[i]);
+  }
   function render() {
     var html = "";
     pads.forEach(function (p, i) {
-      var has = !!buffers[p.id];
-      html += '<div class="pad"><button type="button" class="hit ' + (has ? "c" + (i % 4) : "empty") + '" data-id="' + p.id + '" data-act="hit">' +
+      html += '<div class="pad"><button type="button" class="hit ' + padClass(p, i) + '" data-id="' + p.id + '" data-act="hit">' +
         '<span class="name">' + esc(p.name || "Без назви") + '</span>' +
-        '<span class="state">' + (has ? "Готово" : (editMode ? "Додати мелодію" : "Немає мелодії")) + '</span>' +
+        '<span class="state">' + padText(p) + '</span>' +
         '<span class="prog"></span></button>';
       if (editMode) {
         html += '<div class="edit"><input type="text" id="n-' + p.id + '" value="' + esc(p.name) + '" data-id="' + p.id + '" aria-label="Назва кнопки" maxlength="24">' +
@@ -294,6 +334,7 @@ h1 span { color: var(--court); }
     var act = t.dataset.act, id = t.dataset.id;
     if (act === "hit") {
       if (buffers[id]) play(id);
+      else if (loading[id]) { wantPlay = id; prioritize(id); say("Мелодія завантажується і заграє одразу, як буде готова."); }
       else if (editMode) pickFile(id);
       else say("У цієї кнопки ще немає мелодії. Натисни «Налаштувати» і додай файл.");
     } else if (act === "file") pickFile(id);
@@ -350,6 +391,26 @@ h1 span { color: var(--court); }
     say(""); render();
   });
 
+  /* ---------- завантаження мелодій з пам'яті ---------- */
+  function prioritize(id) {
+    var i = queue.findIndex(function (p) { return p.id === id; });
+    if (i > 0) queue.unshift(queue.splice(i, 1)[0]);
+  }
+  function runQueue() {
+    while (active < 3 && queue.length) {
+      (function (p) {
+        active++;
+        decode(p.data).then(function (b) { buffers[p.id] = b; }).catch(function () { p.broken = true; }).then(function () {
+          active--;
+          delete loading[p.id];
+          refreshPad(p.id);
+          if (wantPlay === p.id) { wantPlay = null; say(""); if (buffers[p.id]) play(p.id); }
+          runQueue();
+        });
+      })(queue.shift());
+    }
+  }
+
   /* ---------- екран не гасне, поки додаток відкритий ---------- */
   var wl = null;
   function keepAwake() {
@@ -366,7 +427,7 @@ h1 span { color: var(--court); }
   document.addEventListener("click", function () { if (!wl) keepAwake(); });
 
   /* ---------- start ---------- */
-  render();
+  grid.innerHTML = '<div class="loadingmsg">Завантаження мелодій…</div>';
   openDB().then(dbAll).then(function (saved) {
     if (saved.length) {
       var order = {};
@@ -378,11 +439,10 @@ h1 span { color: var(--court); }
     } else {
       pads = DEFAULTS.map(function (d) { return { id: d.id, name: d.name }; });
     }
+    queue = pads.filter(function (p) { return p.data; });
+    queue.forEach(function (p) { loading[p.id] = true; });
     render();
-    var jobs = pads.filter(function (p) { return p.data; }).map(function (p) {
-      return decode(p.data).then(function (b) { buffers[p.id] = b; }).catch(function () {});
-    });
-    Promise.all(jobs).then(render);
+    runQueue();
   });
 })();
 </script>
