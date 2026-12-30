@@ -110,6 +110,25 @@ h1 span { color: var(--court); }
 .hit.loading { animation: pulse 1.1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .5; } }
 .loadingmsg { grid-column: 1 / -1; padding: 28px 0; text-align: center; color: var(--muted); font-weight: 600; }
+.tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { flex: none; font: 600 1rem var(--font-body); color: var(--ink); background: var(--surface); border: 1.5px solid var(--line); border-radius: 999px; padding: 9px 18px; min-height: 44px; cursor: pointer; }
+.tab.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tab.newset { border-style: dashed; color: var(--muted); background: transparent; }
+.tab:focus-visible, .holdbtn:focus-visible { outline: 3px solid var(--ball); outline-offset: 2px; }
+.setedit { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.setedit input { flex: 1 1 160px; min-width: 0; font: 500 1rem var(--font-body); color: var(--ink); background: var(--surface); border: 1.5px solid var(--line); border-radius: 8px; padding: 9px 10px; min-height: 44px; }
+.btn:disabled { opacity: .45; cursor: default; }
+.trim { display: flex; gap: 6px; }
+.trim label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: .75rem; color: var(--muted); }
+.veil { position: fixed; inset: 0; z-index: 15; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 24px max(16px, env(safe-area-inset-left, 0px)) 160px; }
+.veil[hidden] { display: none; }
+.veilbox { max-width: 420px; width: 100%; display: flex; flex-direction: column; gap: 14px; text-align: center; }
+.veiltitle { margin: 0; font: 700 2.4rem var(--font-display); text-transform: uppercase; letter-spacing: .04em; }
+.veiltext { margin: 0; color: var(--muted); }
+.holdbtn { position: relative; overflow: hidden; min-height: 72px; border: 2px solid var(--ink); border-radius: 14px; background: var(--surface); color: var(--ink); font: 600 1.1rem var(--font-body); cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none; }
+.holdfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--court); opacity: .35; }
+.holdtext { position: relative; }
 .credit { margin: 4px 0 0; text-align: center; font-size: .85rem; letter-spacing: .06em; color: var(--muted); }
 .msg { min-height: 1.3em; font-size: .9rem; color: var(--net); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .hit { transition: none; } .hit.loading { animation: none; } }
@@ -135,24 +154,37 @@ h1 span { color: var(--court); }
     </div>
     <button class="btn" id="themeBtn" type="button" aria-label="Перемкнути тему">Темна</button>
     <button class="btn" id="editBtn" type="button" aria-pressed="false">Налаштувати</button>
+    <button class="btn" id="lockBtn" type="button">Замок</button>
   </div>
 
   <div class="msg" id="msg" role="status"></div>
+  <div class="tabs" id="tabs" hidden></div>
+  <div class="setedit" id="setedit" hidden></div>
   <div class="grid" id="grid"></div>
 
   <div class="note">
     <span><b>Як налаштувати.</b> Натисни «Налаштувати», потім кнопку «Файл» під потрібною плиткою і вибери MP3 чи інший аудіофайл з телефона. Для плитки «Монстр-блок» вибери свою «Monster Block».</span>
     <span><b>Перед матчем.</b> Один раз натисни будь-яку кнопку, щоб увімкнути звук, і перевір гучність. Файли зберігаються в цьому браузері на цьому пристрої, але браузер може їх очистити, тому перевір кнопки перед грою. Нова плитка грає замість попередньої. Екран не гасне, поки додаток відкритий.</span>
+    <span><b>Старт і тривалість.</b> У режимі «Налаштувати» під кожною плиткою можна вказати, з якої секунди грати і скільки секунд. Порожня тривалість означає «до кінця». Набори зверху дозволяють мати окремі списки кнопок. «Замок» вимикає кнопки мелодій, а щоб розблокувати, потрібно утримувати кнопку майже секунду.</span>
   </div>
   <p class="credit">Розробник: zavalnyuk</p>
+</div>
+<div class="veil" id="veil" hidden>
+  <div class="veilbox">
+    <p class="veiltitle">Заблоковано</p>
+    <p class="veiltext">Кнопки мелодій вимкнені, щоб нічого не заграло випадково. Кнопка «Стоп» працює.</p>
+    <button class="holdbtn" id="holdbtn" type="button"><span class="holdfill"></span><span class="holdtext">Утримуй, щоб розблокувати</span></button>
+  </div>
 </div>
 <div class="stopbar"><button class="stopbig" id="stopAll" type="button">Стоп</button></div>
 <input type="file" id="file" accept="audio/*" hidden>
 
 <script>
 (function () {
+  function $(id) { return document.getElementById(id); }
+
   /* ---------- тема: світла / темна ---------- */
-  var root = document.documentElement, themeBtn = document.getElementById("themeBtn");
+  var root = document.documentElement, themeBtn = $("themeBtn");
   function isDark() {
     var t = root.getAttribute("data-theme");
     if (t) return t === "dark";
@@ -179,15 +211,18 @@ h1 span { color: var(--court); }
     { id: "p5", name: "Заміна" },
     { id: "p6", name: "Розминка" }
   ];
-  var pads = [], buffers = {}, editMode = false, targetId = null;
+  var pads = [], sets = [], curSet = "s1", buffers = {}, editMode = false, locked = false, targetId = null;
   var ctx = null, master = null, current = null, db = null;
-  var loading = {}, queue = [], active = 0, wantPlay = null;
-  var grid = document.getElementById("grid"), msg = document.getElementById("msg");
+  var loading = {}, queue = [], active = 0, wantPlay = null, delArmed = false, delTimer = null;
+  var grid = $("grid"), msg = $("msg"), tabs = $("tabs"), setedit = $("setedit");
 
   function say(t) { msg.textContent = t || ""; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function padById(id) { return pads.filter(function (p) { return p.id === id; })[0]; }
+  function visible() { return pads.filter(function (p) { return p.set === curSet; }); }
+  function setById(id) { return sets.filter(function (s) { return s.id === id; })[0]; }
 
-  /* ---------- storage (per-device convenience, may be unavailable) ---------- */
+  /* ---------- сховище (зберігається на цьому пристрої) ---------- */
   function openDB() {
     return new Promise(function (res) {
       try {
@@ -230,19 +265,21 @@ h1 span { color: var(--court); }
       } catch (e) { res(); }
     });
   }
+  function saveMeta() { return dbPut({ id: "__meta", sets: sets, current: curSet }); }
 
-  /* ---------- audio ---------- */
+  /* ---------- звук ---------- */
   function ensureCtx() {
     if (!ctx) {
       var AC = window.AudioContext || window.webkitAudioContext;
       ctx = new AC({ latencyHint: "interactive" });
       master = ctx.createGain();
-      master.gain.value = document.getElementById("vol").value / 100;
+      master.gain.value = $("vol").value / 100;
       master.connect(ctx.destination);
     }
     if (ctx.state === "suspended") ctx.resume();
     return ctx;
   }
+  document.addEventListener("pointerdown", function () { if (ctx && ctx.state === "suspended") ctx.resume(); }, true);
   function decode(data) {
     var c = ensureCtx();
     return new Promise(function (res, rej) {
@@ -262,14 +299,29 @@ h1 span { color: var(--court); }
     } catch (e) {}
     setPlaying(null);
   }
+  function range(p, buf) {
+    var st = Math.min(Math.max(+p.start || 0, 0), Math.max(buf.duration - 0.05, 0));
+    var left = buf.duration - st;
+    var len = +p.len > 0 ? Math.min(+p.len, left) : left;
+    return { st: st, len: len };
+  }
   function play(id) {
-    var buf = buffers[id];
-    if (!buf) return;
+    var buf = buffers[id], p = padById(id);
+    if (!buf || !p) return;
     var c = ensureCtx();
     stopCurrent(true);
+    var r = range(p, buf), t = c.currentTime;
     var src = c.createBufferSource(), g = c.createGain();
-    src.buffer = buf; src.connect(g); g.connect(master); src.start();
-    current = { id: id, src: src, gain: g, start: c.currentTime, dur: buf.duration };
+    src.buffer = buf; src.connect(g); g.connect(master);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(1, t + 0.005);
+    if (+p.len > 0) {
+      var fo = Math.min(0.6, r.len / 2);
+      g.gain.setValueAtTime(1, t + r.len - fo);
+      g.gain.linearRampToValueAtTime(0, t + r.len);
+    }
+    src.start(t, r.st, r.len);
+    current = { id: id, src: src, gain: g, start: t, dur: r.len };
     src.onended = function () { if (current && current.src === src) { current = null; setPlaying(null); } };
     setPlaying(id);
     tick();
@@ -290,7 +342,7 @@ h1 span { color: var(--court); }
     requestAnimationFrame(tick);
   }
 
-  /* ---------- render ---------- */
+  /* ---------- відображення ---------- */
   function padClass(p, i) { return buffers[p.id] ? "c" + (i % 4) : (loading[p.id] ? "empty loading" : "empty"); }
   function padText(p) {
     if (buffers[p.id]) return "Готово";
@@ -301,34 +353,58 @@ h1 span { color: var(--court); }
   function refreshPad(id) {
     var b = grid.querySelector('.hit[data-id="' + id + '"]');
     if (!b) return;
-    var i = pads.findIndex(function (x) { return x.id === id; });
+    var list = visible(), i = list.findIndex(function (x) { return x.id === id; });
     if (i < 0) return;
     var on = !!(current && current.id === id);
-    b.className = "hit " + padClass(pads[i], i) + (on ? " playing" : "");
-    b.querySelector(".state").textContent = on ? "Грає" : padText(pads[i]);
+    b.className = "hit " + padClass(list[i], i) + (on ? " playing" : "");
+    b.querySelector(".state").textContent = on ? "Грає" : padText(list[i]);
   }
+  function numVal(v) { return v ? String(v) : ""; }
   function render() {
-    var html = "";
-    pads.forEach(function (p, i) {
+    var html = "", list = visible();
+    list.forEach(function (p, i) {
       html += '<div class="pad"><button type="button" class="hit ' + padClass(p, i) + '" data-id="' + p.id + '" data-act="hit">' +
         '<span class="name">' + esc(p.name || "Без назви") + '</span>' +
         '<span class="state">' + padText(p) + '</span>' +
         '<span class="prog"></span></button>';
       if (editMode) {
-        html += '<div class="edit"><input type="text" id="n-' + p.id + '" value="' + esc(p.name) + '" data-id="' + p.id + '" aria-label="Назва кнопки" maxlength="24">' +
+        html += '<div class="edit"><input type="text" id="n-' + p.id + '" value="' + esc(p.name) + '" data-field="name" data-id="' + p.id + '" aria-label="Назва кнопки" maxlength="24">' +
+          '<div class="trim">' +
+          '<label>Старт, с<input type="number" inputmode="decimal" min="0" step="0.5" placeholder="0" value="' + numVal(p.start) + '" data-field="start" data-id="' + p.id + '"></label>' +
+          '<label>Грає, с<input type="number" inputmode="decimal" min="0" step="0.5" placeholder="до кінця" value="' + numVal(p.len) + '" data-field="len" data-id="' + p.id + '"></label>' +
+          '</div>' +
           '<div class="row"><button class="btn" type="button" data-act="file" data-id="' + p.id + '">Файл</button>' +
           '<button class="btn" type="button" data-act="del" data-id="' + p.id + '">Видалити</button></div></div>';
       }
       html += '</div>';
     });
     if (editMode) html += '<button class="add" type="button" data-act="add">+ Нова кнопка</button>';
+    else if (!list.length) html = '<div class="loadingmsg">У цьому наборі ще немає кнопок. Натисни «Налаштувати».</div>';
     grid.innerHTML = html;
+    renderTabs();
     if (current) setPlaying(current.id);
   }
+  function renderTabs() {
+    var h = sets.map(function (s) {
+      return '<button type="button" class="tab' + (s.id === curSet ? " on" : "") + '" data-set="' + s.id + '">' + esc(s.name) + '</button>';
+    }).join("");
+    if (editMode) h += '<button type="button" class="tab newset" data-setadd="1">+ Набір</button>';
+    tabs.innerHTML = h;
+    tabs.hidden = sets.length < 2 && !editMode;
+    if (editMode) {
+      var cs = setById(curSet);
+      setedit.hidden = false;
+      setedit.innerHTML = '<input type="text" id="setname" value="' + esc(cs ? cs.name : "") + '" maxlength="20" aria-label="Назва набору">' +
+        '<button class="btn" id="setdel" type="button"' + (sets.length < 2 ? " disabled" : "") + '>' + (delArmed ? "Точно видалити?" : "Видалити набір") + '</button>';
+    } else {
+      setedit.hidden = true; setedit.innerHTML = "";
+    }
+  }
 
-  function pickFile(id) { targetId = id; var f = document.getElementById("file"); f.value = ""; f.click(); }
+  function pickFile(id) { targetId = id; var f = $("file"); f.value = ""; f.click(); }
 
   grid.addEventListener("click", function (e) {
+    if (locked) return;
     var t = e.target.closest("[data-act]");
     if (!t) return;
     var act = t.dataset.act, id = t.dataset.id;
@@ -341,29 +417,82 @@ h1 span { color: var(--court); }
     else if (act === "del") {
       if (current && current.id === id) stopCurrent(false);
       pads = pads.filter(function (p) { return p.id !== id; });
-      delete buffers[id]; dbDel(id); render();
+      delete buffers[id]; delete loading[id]; dbDel(id); render();
     } else if (act === "add") {
-      var np = { id: "p" + Date.now(), name: "Нова мелодія" };
+      var np = { id: "p" + Date.now(), name: "Нова мелодія", set: curSet };
       pads.push(np); dbPut(np); render();
     }
   });
   grid.addEventListener("input", function (e) {
-    if (e.target.matches("input[data-id]")) {
-      var p = pads.filter(function (x) { return x.id === e.target.dataset.id; })[0];
+    var el = e.target;
+    if (el.dataset && el.dataset.field === "name") {
+      var p = padById(el.dataset.id);
       if (!p) return;
-      p.name = e.target.value;
+      p.name = el.value;
       var h = grid.querySelector('.hit[data-id="' + p.id + '"] .name');
       if (h) h.textContent = p.name || "Без назви";
     }
   });
   grid.addEventListener("change", function (e) {
-    if (e.target.matches("input[data-id]")) {
-      var p = pads.filter(function (x) { return x.id === e.target.dataset.id; })[0];
-      if (p) dbPut(p);
+    var el = e.target;
+    if (!el.dataset || !el.dataset.field) return;
+    var p = padById(el.dataset.id);
+    if (!p) return;
+    if (el.dataset.field === "start" || el.dataset.field === "len") {
+      var v = parseFloat(String(el.value).replace(",", "."));
+      p[el.dataset.field] = isFinite(v) && v > 0 ? Math.round(v * 10) / 10 : 0;
+      el.value = numVal(p[el.dataset.field]);
     }
+    dbPut(p);
   });
 
-  document.getElementById("file").addEventListener("change", function (e) {
+  /* набори кнопок */
+  tabs.addEventListener("click", function (e) {
+    var t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.setadd) {
+      var ns = { id: "s" + Date.now(), name: "Новий набір" };
+      sets.push(ns); curSet = ns.id; delArmed = false; saveMeta(); render();
+    } else if (t.dataset.set && t.dataset.set !== curSet) {
+      curSet = t.dataset.set; delArmed = false; saveMeta(); render();
+    }
+  });
+  setedit.addEventListener("input", function (e) {
+    if (e.target.id === "setname") {
+      var cs = setById(curSet);
+      if (!cs) return;
+      cs.name = e.target.value;
+      var on = tabs.querySelector(".tab.on");
+      if (on) on.textContent = cs.name || "Набір";
+    }
+  });
+  setedit.addEventListener("change", function (e) {
+    if (e.target.id === "setname") {
+      var cs = setById(curSet);
+      if (cs && !cs.name.trim()) cs.name = "Набір";
+      saveMeta(); renderTabs();
+    }
+  });
+  setedit.addEventListener("click", function (e) {
+    var t = e.target.closest("#setdel");
+    if (!t || sets.length < 2) return;
+    if (!delArmed) {
+      delArmed = true; t.textContent = "Точно видалити?";
+      clearTimeout(delTimer);
+      delTimer = setTimeout(function () { delArmed = false; if (editMode) renderTabs(); }, 3000);
+      return;
+    }
+    delArmed = false; clearTimeout(delTimer);
+    var gone = pads.filter(function (p) { return p.set === curSet; });
+    if (current && gone.some(function (p) { return p.id === current.id; })) stopCurrent(false);
+    gone.forEach(function (p) { delete buffers[p.id]; delete loading[p.id]; dbDel(p.id); });
+    pads = pads.filter(function (p) { return p.set !== curSet; });
+    sets = sets.filter(function (s) { return s.id !== curSet; });
+    curSet = sets[0].id;
+    saveMeta(); render();
+  });
+
+  $("file").addEventListener("change", function (e) {
     var f = e.target.files && e.target.files[0];
     if (!f || !targetId) return;
     var id = targetId;
@@ -371,25 +500,53 @@ h1 span { color: var(--court); }
     f.arrayBuffer().then(function (data) {
       return decode(data).then(function (buf) {
         buffers[id] = buf;
-        var p = pads.filter(function (x) { return x.id === id; })[0];
-        if (p) { p.data = data; p.file = f.name; dbPut(p); }
+        var p = padById(id);
+        if (p) { p.data = data; p.file = f.name; p.broken = false; dbPut(p); }
         say("Додано: " + f.name);
         render();
       });
     }).catch(function () { say("Не вдалося прочитати цей файл. Спробуй MP3 або M4A."); });
   });
 
-  document.getElementById("vol").addEventListener("input", function (e) {
+  $("vol").addEventListener("input", function (e) {
     if (master) master.gain.value = e.target.value / 100;
   });
-  document.getElementById("stopAll").addEventListener("click", function () { if (ctx) stopCurrent(true); });
-  document.getElementById("editBtn").addEventListener("click", function () {
+  $("stopAll").addEventListener("click", function () { if (ctx) stopCurrent(true); });
+  $("editBtn").addEventListener("click", function () {
     editMode = !editMode;
     this.classList.toggle("on", editMode);
     this.setAttribute("aria-pressed", editMode);
     this.textContent = editMode ? "Готово" : "Налаштувати";
+    delArmed = false;
     say(""); render();
   });
+
+  /* ---------- замок: кнопки мелодій вимкнені, «Стоп» працює ---------- */
+  var veil = $("veil"), holdBtn = $("holdbtn"), holdFill = holdBtn.querySelector(".holdfill"), holdTimer = null;
+  function lock() {
+    if (editMode) $("editBtn").click();
+    locked = true; veil.hidden = false;
+  }
+  function unlock() {
+    cancelHold(); locked = false; veil.hidden = true;
+  }
+  function startHold(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    if (holdTimer) return;
+    holdFill.style.transition = "width .9s linear";
+    holdFill.style.width = "100%";
+    holdTimer = setTimeout(unlock, 900);
+  }
+  function cancelHold() {
+    clearTimeout(holdTimer); holdTimer = null;
+    holdFill.style.transition = "none"; holdFill.style.width = "0";
+  }
+  $("lockBtn").addEventListener("click", lock);
+  holdBtn.addEventListener("pointerdown", startHold);
+  ["pointerup", "pointerleave", "pointercancel"].forEach(function (n) { holdBtn.addEventListener(n, cancelHold); });
+  holdBtn.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  holdBtn.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") startHold(e); });
+  holdBtn.addEventListener("keyup", cancelHold);
 
   /* ---------- завантаження мелодій з пам'яті ---------- */
   function prioritize(id) {
@@ -426,18 +583,22 @@ h1 span { color: var(--court); }
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && !wl) keepAwake(); });
   document.addEventListener("click", function () { if (!wl) keepAwake(); });
 
-  /* ---------- start ---------- */
+  /* ---------- старт ---------- */
   grid.innerHTML = '<div class="loadingmsg">Завантаження мелодій…</div>';
   openDB().then(dbAll).then(function (saved) {
-    if (saved.length) {
+    var meta = null, list = [];
+    saved.forEach(function (r) { if (r.id === "__meta") meta = r; else list.push(r); });
+    sets = meta && meta.sets && meta.sets.length ? meta.sets : [{ id: "s1", name: "Матч" }];
+    curSet = meta && meta.current && setById(meta.current) ? meta.current : sets[0].id;
+    list.forEach(function (p) { if (!p.set || !setById(p.set)) p.set = sets[0].id; });
+    if (list.length) {
       var order = {};
       DEFAULTS.forEach(function (d, i) { order[d.id] = i; });
-      pads = saved.sort(function (a, b) { return (order[a.id] === undefined ? 99 : order[a.id]) - (order[b.id] === undefined ? 99 : order[b.id]) || (a.id > b.id ? 1 : -1); });
-      var have = {}; pads.forEach(function (p) { have[p.id] = 1; });
-      var seen = pads.length;
-      DEFAULTS.forEach(function (d) { if (!have[d.id] && !seen) pads.push({ id: d.id, name: d.name }); });
+      pads = list.sort(function (a, b) { return (order[a.id] === undefined ? 99 : order[a.id]) - (order[b.id] === undefined ? 99 : order[b.id]) || (a.id > b.id ? 1 : -1); });
+    } else if (!meta) {
+      pads = DEFAULTS.map(function (d) { return { id: d.id, name: d.name, set: sets[0].id }; });
     } else {
-      pads = DEFAULTS.map(function (d) { return { id: d.id, name: d.name }; });
+      pads = [];
     }
     queue = pads.filter(function (p) { return p.data; });
     queue.forEach(function (p) { loading[p.id] = true; });
